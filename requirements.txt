@@ -1,0 +1,15 @@
+# Core Agent & Orchestration Frameworks (Required)
+langgraph>=0.3.0
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-google-genai>=2.0.0
+
+# Structured Data, Config & HTTP
+pydantic>=2.7.0
+pydantic-settings>=2.2.0
+python-dotenv>=1.0.1
+httpx>=0.27.0
+
+# CLI Presentation & Testing
+rich>=13.7.0
+pytest>=8.0.0

@@ -1,0 +1,28 @@
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+
+# Python virtual environment & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local SQLite checkpoints / stores (if used locally)
+*.db
+*.sqlite
+*.sqlite3
+
+# Safety guard: prevent accidental commit of assessment PDFs or personal docs
+*.pdf
+
+# IDE / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

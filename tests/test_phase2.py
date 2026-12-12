@@ -1,0 +1,182 @@
+"""Phase 2 Offline Verification Suite (0 Gemini calls, 0 Adzuna calls).
+
+Verifies LangGraph StateGraph routing, MemorySaver checkpointing,
+`interrupt()` pause, `Command(resume=...)` resumption on the same thread,
+and graceful handling of vague/blank clarifying answers.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+
+from talent_scout import nodes
+from talent_scout.graph import build_graph, create_default_checkpointer
+from talent_scout.models import (
+    ClarificationDecision,
+    HiringRequest,
+    RefinedRequestOutput,
+)
+
+
+class _StubStructuredLLM:
+    """Deterministic runnable replacing `get_structured_llm` in offline tests."""
+
+    def __init__(self, response: Any, call_counter: dict[str, int], key: str) -> None:
+        self._response = response
+        self._call_counter = call_counter
+        self._key = key
+
+    def invoke(self, messages: Any) -> Any:
+        self._call_counter[self._key] = self._call_counter.get(self._key, 0) + 1
+        return self._response
+
+
+def test_clear_request_skips_interrupt(monkeypatch) -> None:
+    calls: dict[str, int] = {}
+
+    def fake_get_structured_llm(schema: type, **kwargs):
+        if schema is ClarificationDecision:
+            return _StubStructuredLLM(
+                ClarificationDecision(
+                    is_clear=True,
+                    ambiguity_reason="Role 'Data Analyst' and city 'Bangalore' are specific.",
+                    questions=[],
+                ),
+                calls,
+                "intake",
+            )
+        raise AssertionError(f"Unexpected schema invoked on clear path: {schema}")
+
+    monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
+
+    graph = build_graph(checkpointer=create_default_checkpointer())
+    req = HiringRequest(role="Data Analyst", location="Bangalore, India")
+    config = {"configurable": {"thread_id": "test-clear-1"}}
+
+    result = graph.invoke({"request": req}, config=config)
+
+    assert "__interrupt__" not in result
+    assert result["is_request_clear"] is True
+    assert result["refined_request"].role == "Data Analyst"
+    assert result["refined_request"].location == "Bangalore, India"
+    assert result["clarification_qa"] == []
+    assert calls["intake"] == 1
+
+
+def test_ambiguous_request_pauses_and_resumes_without_rerunning_intake(monkeypatch) -> None:
+    calls: dict[str, int] = {}
+    questions = [
+        "Which engineering discipline (e.g. Software, Civil, Mechanical)?",
+        "Should we focus on one Texas metro (e.g. Austin, Dallas) or statewide?",
+    ]
+
+    def fake_get_structured_llm(schema: type, **kwargs):
+        if schema is ClarificationDecision:
+            return _StubStructuredLLM(
+                ClarificationDecision(
+                    is_clear=False,
+                    ambiguity_reason="Both 'Engineer' and 'Texas' are overly broad.",
+                    questions=questions,
+                ),
+                calls,
+                "intake",
+            )
+        if schema is RefinedRequestOutput:
+            return _StubStructuredLLM(
+                RefinedRequestOutput(
+                    refined_request=HiringRequest(
+                        role="Software Engineer",
+                        location="Austin, Texas",
+                        seniority="Mid-level",
+                    ),
+                    assumptions_made=[],
+                ),
+                calls,
+                "merge",
+            )
+        raise AssertionError(f"Unexpected schema: {schema}")
+
+    monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
+
+    graph = build_graph(checkpointer=create_default_checkpointer())
+    req = HiringRequest(role="Engineer", location="Texas")
+    config = {"configurable": {"thread_id": "test-ambiguous-1"}}
+
+    # First invoke must pause at clarify_node via interrupt()
+    paused = graph.invoke({"request": req}, config=config)
+    assert "__interrupt__" in paused
+    interrupt_val = paused["__interrupt__"][0].value
+    assert interrupt_val["type"] == "clarification"
+    assert interrupt_val["questions"] == questions
+    assert calls["intake"] == 1
+    assert calls.get("merge", 0) == 0
+
+    # Resume on the exact same thread_id with Command(resume=...)
+    answers = {
+        questions[0]: "Software Engineer, mid-level",
+        questions[1]: "Austin, Texas",
+    }
+    resumed = graph.invoke(Command(resume=answers), config=config)
+
+    assert "__interrupt__" not in resumed
+    # Critical check: intake_node must NOT have re-run on resume!
+    assert calls["intake"] == 1
+    assert calls["merge"] == 1
+    assert resumed["refined_request"].role == "Software Engineer"
+    assert resumed["refined_request"].location == "Austin, Texas"
+    assert len(resumed["clarification_qa"]) == 2
+    assert resumed["clarification_qa"][0].answer == "Software Engineer, mid-level"
+
+
+def test_vague_answer_records_assumptions_and_does_not_loop(monkeypatch) -> None:
+    calls: dict[str, int] = {}
+    questions = ["Which engineering discipline?", "Which city in Texas?"]
+
+    def fake_get_structured_llm(schema: type, **kwargs):
+        if schema is ClarificationDecision:
+            return _StubStructuredLLM(
+                ClarificationDecision(
+                    is_clear=False,
+                    ambiguity_reason="Role and state are broad.",
+                    questions=questions,
+                ),
+                calls,
+                "intake",
+            )
+        if schema is RefinedRequestOutput:
+            return _StubStructuredLLM(
+                RefinedRequestOutput(
+                    refined_request=HiringRequest(
+                        role="Software Engineer",
+                        location="Texas, USA",
+                    ),
+                    assumptions_made=[
+                        "Defaulted discipline to Software Engineer because user answer was open-ended.",
+                        "Kept statewide Texas scope since no single metro was specified.",
+                    ],
+                ),
+                calls,
+                "merge",
+            )
+        raise AssertionError(f"Unexpected schema: {schema}")
+
+    monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
+
+    graph = build_graph(checkpointer=create_default_checkpointer())
+    config = {"configurable": {"thread_id": "test-vague-1"}}
+
+    paused = graph.invoke(
+        {"request": HiringRequest(role="Engineer", location="Texas")}, config=config
+    )
+    assert "__interrupt__" in paused
+
+    # User gives a vague free-text reply
+    resumed = graph.invoke(Command(resume="not sure, whatever is standard"), config=config)
+
+    assert "__interrupt__" not in resumed
+    assert len(resumed["assumptions"]) == 2
+    assert resumed["refined_request"].role == "Software Engineer"
+    assert len(resumed["clarification_qa"]) == 2

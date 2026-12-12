@@ -93,6 +93,21 @@ class ClarificationQA(BaseModel):
     answer: str
 
 
+class RefinedRequestOutput(BaseModel):
+    """Structured LLM output after merging user's clarifying answers into the hiring request."""
+
+    refined_request: HiringRequest = Field(
+        description="Updated hiring request incorporating all specific details from the user's answers."
+    )
+    assumptions_made: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Explicit assumptions made if any user answer was vague, partial, or skipped "
+            "(empty if the user answered clearly)."
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Step 3: Search Planning & Normalized Job Postings
 # ---------------------------------------------------------------------------

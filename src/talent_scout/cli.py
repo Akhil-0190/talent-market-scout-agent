@@ -1,0 +1,165 @@
+"""Interactive CLI runner for the Talent Market Scout Agent.
+
+Handles LangGraph `interrupt()` pauses seamlessly and resumes on the exact same
+`thread_id` via `Command(resume=...)`.
+
+Example usage:
+    .venv\\Scripts\\python.exe -m talent_scout.cli --role "Data Analyst" --location "Bangalore, India"
+    .venv\\Scripts\\python.exe -m talent_scout.cli --role "Engineer" --location "Texas"
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import uuid
+from typing import Any
+
+from langgraph.types import Command
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.prompt import Prompt
+from rich.table import Table
+
+from talent_scout.graph import build_graph
+from talent_scout.models import HiringRequest
+
+console = Console()
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="talent-scout",
+        description="Human-in-the-loop Talent Market Scout Agent (LangGraph + LangChain).",
+    )
+    parser.add_argument("--role", type=str, help="Target job role, e.g. 'Data Analyst'")
+    parser.add_argument("--location", type=str, help="Target location, e.g. 'Bangalore, India'")
+    parser.add_argument("--seniority", type=str, default=None, help="Optional seniority level")
+    parser.add_argument(
+        "--work-mode",
+        choices=["remote", "hybrid", "onsite", "any"],
+        default=None,
+        help="Optional work mode",
+    )
+    parser.add_argument("--currency", type=str, default=None, help="Optional currency code (e.g. INR, USD)")
+    parser.add_argument("--notes", type=str, default=None, help="Optional extra hiring context")
+    parser.add_argument(
+        "--thread-id",
+        type=str,
+        default=None,
+        help="Optional LangGraph thread_id (auto-generated UUID if omitted)",
+    )
+    return parser.parse_args(argv)
+
+
+def _handle_interrupt(interrupt_payload: dict[str, Any]) -> Any:
+    """Render an interrupt payload cleanly in the terminal and collect user input."""
+    interrupt_type = interrupt_payload.get("type", "clarification")
+
+    if interrupt_type == "clarification":
+        reason = interrupt_payload.get("reason", "")
+        questions = interrupt_payload.get("questions", [])
+
+        body = f"[bold yellow]Why I paused:[/bold yellow] {reason}\n\n"
+        for idx, q in enumerate(questions, start=1):
+            body += f"[bold cyan]{idx}.[/bold cyan] {q}\n"
+        body += "\n[dim](Tip: press Enter on any question to leave it open / let the agent assume.)[/dim]"
+
+        console.print(Panel(body, title="Human-in-the-Loop Clarification", border_style="yellow"))
+
+        answers: dict[str, str] = {}
+        for idx, q in enumerate(questions, start=1):
+            ans = Prompt.ask(f"[cyan]Answer {idx}[/cyan]", default="")
+            answers[q] = ans.strip()
+        return answers
+
+    # Generic fallback for future interrupt types (e.g. Phase 5D plan approval)
+    console.print(Panel(str(interrupt_payload), title=f"Agent Pause ({interrupt_type})", border_style="yellow"))
+    return Prompt.ask("Your response", default="")
+
+
+def _render_phase_summary(state: dict[str, Any], thread_id: str) -> None:
+    """Display the current run state cleanly (will expand to render the full brief in Phase 4)."""
+    refined: HiringRequest | None = state.get("refined_request")
+    qa_list = state.get("clarification_qa") or []
+    assumptions = state.get("assumptions") or []
+    run_log = state.get("run_log") or []
+
+    table = Table(title=f"Talent Market Scout — Run Summary (thread: {thread_id[:8]})", show_header=False)
+    table.add_column("Field", style="bold cyan", width=22)
+    table.add_column("Value")
+
+    table.add_row("Clear on intake?", "Yes (skipped pause)" if state.get("is_request_clear") else "No (paused for HITL)")
+    if refined:
+        table.add_row("Refined Role", refined.role)
+        table.add_row("Refined Location", refined.location)
+        if refined.seniority:
+            table.add_row("Seniority", refined.seniority)
+        if refined.work_mode:
+            table.add_row("Work Mode", refined.work_mode)
+        if refined.currency:
+            table.add_row("Currency", refined.currency)
+
+    if qa_list:
+        qa_text = "\n".join(f"• {qa.question} → {qa.answer or '(skipped)'}" for qa in qa_list)
+        table.add_row("Clarification Q&A", qa_text)
+
+    if assumptions:
+        table.add_row("Assumptions Logged", "\n".join(f"• {a}" for a in assumptions))
+
+    console.print()
+    console.print(table)
+
+    if run_log:
+        console.print(
+            Panel(
+                "\n".join(f"• {escape(entry)}" for entry in run_log),
+                title="Graph Execution Trace",
+                border_style="blue",
+            )
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    role = args.role or Prompt.ask("[bold]Target job role[/bold]")
+    location = args.location or Prompt.ask("[bold]Target location[/bold]")
+
+    request = HiringRequest(
+        role=role,
+        location=location,
+        seniority=args.seniority,
+        work_mode=args.work_mode,
+        currency=args.currency,
+        raw_notes=args.notes,
+    )
+
+    thread_id = args.thread_id or str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+    graph = build_graph()
+
+    console.print(
+        Panel(
+            f"[bold]Role:[/bold] {request.role}\n[bold]Location:[/bold] {request.location}",
+            title="Starting Talent Market Scout Agent",
+            border_style="green",
+        )
+    )
+
+    result = graph.invoke({"request": request}, config=config)
+
+    # Seamlessly support 1 or more HITL interrupts on the same thread_id
+    while "__interrupt__" in result and result["__interrupt__"]:
+        interrupt_obj = result["__interrupt__"][0]
+        payload = interrupt_obj.value if hasattr(interrupt_obj, "value") else interrupt_obj
+        user_reply = _handle_interrupt(payload if isinstance(payload, dict) else {"value": payload})
+        console.print("[dim]Resuming graph from checkpoint...[/dim]")
+        result = graph.invoke(Command(resume=user_reply), config=config)
+
+    _render_phase_summary(result, thread_id)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

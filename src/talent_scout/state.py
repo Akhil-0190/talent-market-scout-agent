@@ -56,4 +56,5 @@ class ScoutState(_ScoutStateRequired, total=False):
     markdown_brief: str
 
     # --- Observability & Audit Trail ---
+    assumptions: Annotated[list[str], operator.add]
     run_log: Annotated[list[str], operator.add]

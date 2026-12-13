@@ -1,6 +1,6 @@
 """LangGraph StateGraph assembly for the Talent Market Scout Agent.
 
-Current graph topology (through Phase 3):
+Full Tier 1 Minimum Bar graph topology (through Phase 4):
     START -> intake
     intake --(route_after_intake)--> clarify | finalize_intake
     clarify -> finalize_intake
@@ -8,7 +8,10 @@ Current graph topology (through Phase 3):
     plan_search -> fetch_postings               # Seam for Phase 5D optional 2nd pause
     fetch_postings --(route_after_fetch)--> broaden_search | finalize_fetch
     broaden_search -> fetch_postings
-    finalize_fetch -> END                       # Seam for Phase 4 analysis & brief
+    finalize_fetch -> extract_batches           # Seam for Phase 5A LangGraph Send fan-out
+    extract_batches -> compute_metrics
+    compute_metrics -> write_brief
+    write_brief -> END
 
 Extension seams built in from Day 1:
 - `checkpointer` defaults to allowlisted `MemorySaver()` so paused runs resume on `thread_id`.
@@ -27,6 +30,8 @@ from langgraph.graph import END, START, StateGraph
 from talent_scout.nodes import (
     broaden_search_node,
     clarify_node,
+    compute_metrics_node,
+    extract_batches_node,
     fetch_postings_node,
     finalize_fetch_node,
     finalize_intake_node,
@@ -34,6 +39,7 @@ from talent_scout.nodes import (
     plan_search_node,
     route_after_fetch,
     route_after_intake,
+    write_brief_node,
 )
 from talent_scout.state import ScoutState
 
@@ -73,6 +79,11 @@ def build_graph(*, checkpointer: Any | None = None, store: Any | None = None):
     builder.add_node("broaden_search", broaden_search_node)
     builder.add_node("finalize_fetch", finalize_fetch_node)
 
+    # Step 4 & 5: Batched Extraction + Deterministic Analytics + Structured Brief
+    builder.add_node("extract_batches", extract_batches_node)
+    builder.add_node("compute_metrics", compute_metrics_node)
+    builder.add_node("write_brief", write_brief_node)
+
     # Edges
     builder.add_edge(START, "intake")
     builder.add_conditional_edges(
@@ -95,7 +106,10 @@ def build_graph(*, checkpointer: Any | None = None, store: Any | None = None):
         },
     )
     builder.add_edge("broaden_search", "fetch_postings")
-    builder.add_edge("finalize_fetch", END)
+    builder.add_edge("finalize_fetch", "extract_batches")
+    builder.add_edge("extract_batches", "compute_metrics")
+    builder.add_edge("compute_metrics", "write_brief")
+    builder.add_edge("write_brief", END)
 
     active_checkpointer = (
         checkpointer if checkpointer is not None else create_default_checkpointer()

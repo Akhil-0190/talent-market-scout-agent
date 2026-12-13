@@ -19,27 +19,36 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import interrupt
 
+from talent_scout.analytics import compute_market_metrics
 from talent_scout.config import (
+    BATCH_SIZE,
     MAX_SEARCH_RETRIES,
     MIN_ENOUGH_POSTINGS,
     get_llm,
     get_structured_llm,
 )
 from talent_scout.models import (
+    BatchExtraction,
     ClarificationDecision,
     ClarificationQA,
     HiringRequest,
     JobPosting,
+    MarketBrief,
+    PostingExtraction,
     RefinedRequestOutput,
+    RunNotes,
     SearchPlan,
 )
 from talent_scout.prompts import (
+    BATCH_EXTRACT_SYSTEM_PROMPT,
     BROADEN_SEARCH_SYSTEM_PROMPT,
     CLARIFICATION_MERGE_SYSTEM_PROMPT,
     FETCH_TOOL_SYSTEM_PROMPT,
     INTAKE_CLARITY_SYSTEM_PROMPT,
     PLAN_SEARCH_SYSTEM_PROMPT,
+    WRITE_BRIEF_SYSTEM_PROMPT,
 )
+from talent_scout.renderer import render_markdown
 from talent_scout.state import ScoutState
 from talent_scout.tools.adzuna import deduplicate_postings, search_adzuna_jobs
 
@@ -415,5 +424,180 @@ def finalize_fetch_node(state: ScoutState) -> dict[str, Any]:
         "run_log": [
             f"[finalize_fetch] Proceeding to analysis with {len(postings)} unique posting(s) "
             f"after {retries} search retry/retries."
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Step 4 & Step 5: Batched Semantic Extraction, Deterministic Metrics & Brief
+# ---------------------------------------------------------------------------
+
+
+def extract_single_batch(
+    batch: list[JobPosting],
+    refined_request: HiringRequest,
+    search_plan: SearchPlan | None = None,
+) -> list[PostingExtraction]:
+    """Run structured LLM skill & relevance extraction on one chunk of postings.
+
+    Designed as a pure standalone helper so Phase 5A (LangGraph `Send` parallel
+    fan-out) can invoke this exact function per parallel worker with zero duplication.
+    """
+    compact_batch = [
+        {
+            "id": p.id,
+            "title": p.title,
+            "company": p.company,
+            "location": p.location,
+            "description": p.description[:600],
+        }
+        for p in batch
+    ]
+    context_titles = search_plan.title_variants if search_plan else [refined_request.role]
+    structured_llm = get_structured_llm(BatchExtraction)
+
+    result: BatchExtraction = structured_llm.invoke(
+        [
+            SystemMessage(content=BATCH_EXTRACT_SYSTEM_PROMPT),
+            HumanMessage(
+                content=(
+                    f"Target hiring request: {refined_request.role} in {refined_request.location}\n"
+                    f"Active search titles (including any broadening): {context_titles}\n\n"
+                    f"Postings batch ({len(compact_batch)} items):\n"
+                    f"{json.dumps(compact_batch, indent=2)}"
+                )
+            ),
+        ]
+    )
+    return result.extractions
+
+
+def extract_batches_node(state: ScoutState) -> dict[str, Any]:
+    """Step 4a: Split postings into safe context-window batches and extract relevance + skills."""
+    postings: list[JobPosting] = list(state.get("postings") or [])
+    refined = state.get("refined_request") or state["request"]
+    plan = state.get("search_plan")
+
+    if not postings:
+        return {
+            "batch_extractions": [],
+            "run_log": ["[extract_batches] 0 postings to extract; skipping batch LLM calls."],
+        }
+
+    chunks = [postings[i : i + BATCH_SIZE] for i in range(0, len(postings), BATCH_SIZE)]
+    all_extractions: list[PostingExtraction] = []
+    batch_errors: list[str] = []
+
+    for idx, chunk in enumerate(chunks, start=1):
+        try:
+            extracted = extract_single_batch(chunk, refined, plan)
+            all_extractions.extend(extracted)
+        except Exception as exc:
+            # Graceful partial degradation: keep remaining batches & treat failed chunk conservatively
+            err_msg = f"Batch {idx}/{len(chunks)} extraction failed ({type(exc).__name__}: {exc})."
+            batch_errors.append(err_msg)
+            all_extractions.extend(
+                PostingExtraction(posting_id=p.id, is_relevant=True, skills=[])
+                for p in chunk
+            )
+
+    logs = [
+        f"[extract_batches] Processed {len(postings)} posting(s) across {len(chunks)} batch(es) "
+        f"(batch_size={BATCH_SIZE}) -> {len(all_extractions)} extraction record(s)."
+    ]
+    if batch_errors:
+        logs.extend(f"[extract_batches] WARNING — {e}" for e in batch_errors)
+
+    return {
+        "batch_extractions": all_extractions,
+        "api_errors": batch_errors,
+        "run_log": logs,
+    }
+
+
+def compute_metrics_node(state: ScoutState) -> dict[str, Any]:
+    """Step 4b: Deterministically compute exact counts, salary stats, and skill tallies in Python."""
+    postings = list(state.get("postings") or [])
+    extractions = list(state.get("batch_extractions") or [])
+    refined = state.get("refined_request") or state["request"]
+    plan = state.get("search_plan")
+    raw_count = int(state.get("raw_postings_count") or len(postings))
+
+    metrics, norm_assumptions = compute_market_metrics(
+        postings=postings,
+        extractions=extractions,
+        refined_request=refined,
+        raw_postings_count=raw_count,
+        country_code=plan.country_code if plan else None,
+    )
+
+    demand = metrics["demand"]
+    comp = metrics["compensation"]
+    conf = metrics["confidence"]
+    return {
+        "computed_metrics": metrics,
+        "assumptions": norm_assumptions,
+        "run_log": [
+            f"[compute_metrics] relevant={demand['relevant_postings']}/{demand['unique_postings_deduped']}, "
+            f"disclosed_pay={comp['disclosed_count']} ({comp['disclosed_share_pct']}%, {comp['currency']}), "
+            f"confidence={conf}"
+        ],
+    }
+
+
+def write_brief_node(state: ScoutState) -> dict[str, Any]:
+    """Step 5: Generate Pydantic-structured MarketBrief + client-ready Markdown."""
+    refined = state.get("refined_request") or state["request"]
+    metrics = state.get("computed_metrics") or {}
+    qa_list = list(state.get("clarification_qa") or [])
+    assumptions = list(dict.fromkeys(state.get("assumptions") or []))
+    api_errors = list(dict.fromkeys(state.get("api_errors") or []))
+    retries = int(state.get("search_retries") or 0)
+    raw_count = int(state.get("raw_postings_count") or 0)
+    unique_count = len(state.get("postings") or [])
+    relevant_count = int((metrics.get("demand") or {}).get("relevant_postings", unique_count))
+
+    all_caveats = assumptions + [f"API/Processing warning: {e}" for e in api_errors]
+
+    structured_llm = get_structured_llm(MarketBrief)
+    brief: MarketBrief = structured_llm.invoke(
+        [
+            SystemMessage(content=WRITE_BRIEF_SYSTEM_PROMPT),
+            HumanMessage(
+                content=(
+                    f"Target hiring request:\n{_format_request_for_prompt(refined)}\n\n"
+                    f"Deterministic computed_metrics (GROUND TRUTH — cite exact numbers):\n"
+                    f"{json.dumps(metrics, indent=2)}\n\n"
+                    f"Clarifying Q&A:\n"
+                    f"{json.dumps([qa.model_dump() for qa in qa_list], indent=2)}\n\n"
+                    f"Search retries used: {retries} / {MAX_SEARCH_RETRIES}\n"
+                    f"Assumptions & caveats:\n{json.dumps(all_caveats, indent=2)}"
+                )
+            ),
+        ]
+    )
+
+    # Hard audit guardrail: stamp verified state values directly onto run_notes & metrics_snapshot
+    # so exact posting counts, Q&A, retries, and caveats can never be altered or dropped by the LLM.
+    brief.role = refined.role
+    brief.location = refined.location
+    brief.run_notes = RunNotes(
+        questions_asked=qa_list,
+        total_raw_postings_fetched=raw_count,
+        unique_postings_deduped=unique_count,
+        relevant_postings_analysed=relevant_count,
+        search_retries_used=min(retries, MAX_SEARCH_RETRIES),
+        assumptions_and_caveats=all_caveats,
+    )
+    brief.metrics_snapshot = metrics
+
+    markdown_text = render_markdown(brief)
+
+    return {
+        "market_brief": brief,
+        "markdown_brief": markdown_text,
+        "run_log": [
+            f"[write_brief] Generated structured MarketBrief "
+            f"(outlook={brief.hiring_outlook}, insights={len(brief.insights)})"
         ],
     }

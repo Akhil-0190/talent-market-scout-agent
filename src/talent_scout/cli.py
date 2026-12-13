@@ -11,12 +11,14 @@ Example usage:
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 import uuid
 from typing import Any
 
 from langgraph.types import Command
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
@@ -24,7 +26,8 @@ from rich.table import Table
 
 from talent_scout.config import MAX_SEARCH_RETRIES
 from talent_scout.graph import build_graph
-from talent_scout.models import HiringRequest, JobPosting, SearchPlan
+from talent_scout.models import HiringRequest, JobPosting, MarketBrief, SearchPlan
+from talent_scout.renderer import save_brief_artifacts
 
 console = Console()
 
@@ -50,6 +53,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=str,
         default=None,
         help="Optional LangGraph thread_id (auto-generated UUID if omitted)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=str,
+        default=None,
+        help="Optional directory to save brief.json and brief.md artifacts",
     )
     return parser.parse_args(argv)
 
@@ -162,6 +171,17 @@ def _render_phase_summary(state: dict[str, Any], thread_id: str) -> None:
             )
         )
 
+    markdown_brief: str | None = state.get("markdown_brief")
+    if markdown_brief:
+        console.print()
+        console.print(
+            Panel(
+                Markdown(markdown_brief),
+                title="Generated Talent Market Brief",
+                border_style="magenta",
+            )
+        )
+
     if run_log:
         console.print(
             Panel(
@@ -209,6 +229,19 @@ def main(argv: list[str] | None = None) -> int:
         result = graph.invoke(Command(resume=user_reply), config=config)
 
     _render_phase_summary(result, thread_id)
+
+    if args.output_dir and isinstance(result.get("market_brief"), MarketBrief):
+        json_path, md_path = save_brief_artifacts(
+            result["market_brief"],
+            result.get("markdown_brief", ""),
+            Path(args.output_dir),
+        )
+        console.print(
+            f"\n[bold green]Saved brief artifacts:[/bold green]\n"
+            f"  • JSON: {json_path}\n"
+            f"  • Markdown: {md_path}"
+        )
+
     return 0
 
 

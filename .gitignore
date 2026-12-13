@@ -18,6 +18,9 @@ __pycache__/
 *.sqlite
 *.sqlite3
 
+# Local scratch verification runs
+tmp_verify*/
+
 # Safety guard: prevent accidental commit of assessment PDFs or personal docs
 *.pdf
 

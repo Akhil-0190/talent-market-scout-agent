@@ -17,10 +17,57 @@ from typing import Any
 from talent_scout import nodes
 from talent_scout.config import MAX_SEARCH_RETRIES
 from talent_scout.graph import build_graph, create_default_checkpointer
-from talent_scout.models import ClarificationDecision, HiringRequest, JobPosting, SearchPlan
+from talent_scout.models import (
+    BatchExtraction,
+    ClarificationDecision,
+    HiringRequest,
+    JobPosting,
+    MarketBrief,
+    MarketInsight,
+    MarketRecommendations,
+    RunNotes,
+    SearchPlan,
+)
 from talent_scout.tools.adzuna import parse_adzuna_posting
 
 FIXTURE_IN = Path(__file__).resolve().parent / "fixtures" / "adzuna_sample_in.json"
+
+
+def _stub_phase4(schema: type) -> Any | None:
+    if schema is BatchExtraction:
+        return SimpleNamespace(invoke=lambda _: BatchExtraction(extractions=[]))
+    if schema is MarketBrief:
+        return SimpleNamespace(
+            invoke=lambda _: MarketBrief(
+                role="Stub",
+                location="Stub",
+                summary="Stub summary.",
+                insights=[
+                    MarketInsight(
+                        dimension="Demand & volume",
+                        finding="Stub finding.",
+                        confidence="Low",
+                        supporting_postings_count=0,
+                        evidence_note="Stub.",
+                    )
+                ],
+                recommendations=MarketRecommendations(
+                    suggested_job_title="Stub",
+                    salary_band="N/A",
+                    top_skills=["SQL"],
+                    positioning_notes="Stub.",
+                ),
+                hiring_outlook="Competitive",
+                outlook_reason="Stub reason.",
+                run_notes=RunNotes(
+                    total_raw_postings_fetched=0,
+                    unique_postings_deduped=0,
+                    relevant_postings_analysed=0,
+                    search_retries_used=0,
+                ),
+            )
+        )
+    return None
 
 
 def _make_postings(prefix: str, count: int) -> list[dict[str, Any]]:
@@ -103,6 +150,9 @@ def test_single_pass_enough_postings_zero_retries(monkeypatch) -> None:
                     rationale="Direct Bangalore search.",
                 )
             )
+        p4 = _stub_phase4(schema)
+        if p4 is not None:
+            return p4
         raise AssertionError(schema)
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_structured)
@@ -119,7 +169,10 @@ def test_single_pass_enough_postings_zero_retries(monkeypatch) -> None:
     assert len(tool_invocations) == 1
     assert len(res["postings"]) >= 40
     assert res["raw_postings_count"] == 50
-    assert res.get("assumptions") == []
+    assert not any(
+        "broadened" in a.lower() or "below the" in a.lower()
+        for a in res.get("assumptions", [])
+    )
 
 
 def test_broaden_loop_succeeds_on_retry_1(monkeypatch) -> None:
@@ -201,6 +254,9 @@ def test_broaden_loop_succeeds_on_retry_1(monkeypatch) -> None:
             current = plan_sequence[plan_idx]
             plan_idx += 1
             return SimpleNamespace(invoke=lambda _: current)
+        p4 = _stub_phase4(schema)
+        if p4 is not None:
+            return p4
         raise AssertionError(schema)
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_structured)
@@ -281,6 +337,9 @@ def test_hard_cap_at_two_retries_logs_thin_evidence_caveat(monkeypatch) -> None:
                     rationale="Broadened search.",
                 )
             )
+        p4 = _stub_phase4(schema)
+        if p4 is not None:
+            return p4
         raise AssertionError(schema)
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_structured)
@@ -349,6 +408,9 @@ def test_api_failure_and_empty_tool_call_fallback_do_not_crash(monkeypatch) -> N
                     rationale="Standard search.",
                 )
             )
+        p4 = _stub_phase4(schema)
+        if p4 is not None:
+            return p4
         raise AssertionError(schema)
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_structured)

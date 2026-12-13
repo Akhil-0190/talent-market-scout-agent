@@ -16,12 +16,58 @@ from langgraph.types import Command
 from talent_scout import nodes
 from talent_scout.graph import build_graph, create_default_checkpointer
 from talent_scout.models import (
+    BatchExtraction,
     ClarificationDecision,
     HiringRequest,
     JobPosting,
+    MarketBrief,
+    MarketInsight,
+    MarketRecommendations,
+    PostingExtraction,
     RefinedRequestOutput,
+    RunNotes,
     SearchPlan,
 )
+
+
+def _stub_phase4_response(schema: type) -> Any | None:
+    if schema is BatchExtraction:
+        return BatchExtraction(
+            extractions=[
+                PostingExtraction(posting_id=f"stub-{i}", is_relevant=True, skills=["SQL", "Python"])
+                for i in range(20)
+            ]
+        )
+    if schema is MarketBrief:
+        return MarketBrief(
+            role="Stub Role",
+            location="Stub Location",
+            summary="Stub summary sentence one. Stub summary sentence two.",
+            insights=[
+                MarketInsight(
+                    dimension="Demand & volume",
+                    finding="20 relevant postings analysed.",
+                    confidence="Medium",
+                    supporting_postings_count=20,
+                    evidence_note="Medium threshold (8-24 postings).",
+                )
+            ],
+            recommendations=MarketRecommendations(
+                suggested_job_title="Stub Role",
+                salary_band="Insufficient disclosed pay data",
+                top_skills=["SQL", "Python"],
+                positioning_notes="Lead with SQL and Python.",
+            ),
+            hiring_outlook="Competitive",
+            outlook_reason="Steady demand across active employers.",
+            run_notes=RunNotes(
+                total_raw_postings_fetched=0,
+                unique_postings_deduped=0,
+                relevant_postings_analysed=0,
+                search_retries_used=0,
+            ),
+        )
+    return None
 
 
 class _StubStructuredLLM:
@@ -124,6 +170,9 @@ def test_clear_request_skips_interrupt(monkeypatch) -> None:
                 calls,
                 "plan",
             )
+        p4 = _stub_phase4_response(schema)
+        if p4 is not None:
+            return _StubStructuredLLM(p4, calls, schema.__name__)
         raise AssertionError(f"Unexpected schema invoked on clear path: {schema}")
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
@@ -187,6 +236,9 @@ def test_ambiguous_request_pauses_and_resumes_without_rerunning_intake(monkeypat
                 calls,
                 "plan",
             )
+        p4 = _stub_phase4_response(schema)
+        if p4 is not None:
+            return _StubStructuredLLM(p4, calls, schema.__name__)
         raise AssertionError(f"Unexpected schema: {schema}")
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
@@ -265,6 +317,9 @@ def test_vague_answer_records_assumptions_and_does_not_loop(monkeypatch) -> None
                 calls,
                 "plan",
             )
+        p4 = _stub_phase4_response(schema)
+        if p4 is not None:
+            return _StubStructuredLLM(p4, calls, schema.__name__)
         raise AssertionError(f"Unexpected schema: {schema}")
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)

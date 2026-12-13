@@ -1,0 +1,192 @@
+{
+  "role": "Software Engineer",
+  "location": "Austin, Texas",
+  "summary": "The Austin talent market for Software Engineers shows strong, active employer demand with 50 relevant postings from 27 unique employers. Compensation data is available for a subset of roles, pointing to competitive local pay ranges.",
+  "insights": [
+    {
+      "dimension": "Demand & volume",
+      "finding": "Analyzed 50 relevant postings from 27 unique employers, with 26 postings published in the last 7 days and 44 in the last 30 days.",
+      "confidence": "High",
+      "supporting_postings_count": 50,
+      "evidence_note": "High confidence based on >= 25 relevant postings."
+    },
+    {
+      "dimension": "Compensation",
+      "finding": "5 postings disclosed annual compensation with a median of USD 188,000 and a middle 50% range of USD 150,000 to USD 200,000.",
+      "confidence": "Medium",
+      "supporting_postings_count": 5,
+      "evidence_note": "Medium confidence based on >= 5 disclosed postings."
+    },
+    {
+      "dimension": "Skills",
+      "finding": "Skills were extracted from 15 postings, highlighting Linux and Python as the top skills appearing in 5 postings each.",
+      "confidence": "Medium",
+      "supporting_postings_count": 15,
+      "evidence_note": "Medium confidence based on >= 8 skill-bearing postings and top skill >= 2 mentions."
+    }
+  ],
+  "recommendations": {
+    "suggested_job_title": "Software Engineer",
+    "salary_band": "USD 150,000 \u2013 200,000 / year",
+    "top_skills": [
+      "Linux",
+      "Python",
+      "C++",
+      "Java",
+      "C/C++"
+    ],
+    "positioning_notes": "Emphasize core systems capabilities such as Linux, Python, and C++ in ad copy to align with prevailing employer requirements in Austin."
+  },
+  "hiring_outlook": "Competitive",
+  "outlook_reason": "High posting volume across 27 unique employers combined with a moderate 10.0% salary disclosure rate creates a competitive hiring environment.",
+  "run_notes": {
+    "questions_asked": [
+      {
+        "question": "What specific type of engineering role are you hiring for (e.g., Software Engineer, Mechanical Engineer, Civil Engineer)?",
+        "answer": "Software Engineer"
+      },
+      {
+        "question": "Which specific city or metro area in Texas are you targeting, or is this a remote/statewide search?",
+        "answer": "Austin, Texas"
+      }
+    ],
+    "total_raw_postings_fetched": 50,
+    "unique_postings_deduped": 50,
+    "relevant_postings_analysed": 50,
+    "search_retries_used": 0,
+    "assumptions_and_caveats": [
+      "Excluded 45 Adzuna-predicted salary estimate(s) from employer pay-disclosure statistics so disclosure share reflects true employer-published pay only.",
+      "Adzuna's public search API returns truncated (~500-character) description snippets; skill frequencies reflect skills visible in job titles and description previews."
+    ]
+  },
+  "metrics_snapshot": {
+    "demand": {
+      "raw_postings_fetched": 50,
+      "unique_postings_deduped": 50,
+      "filtered_out_irrelevant": 0,
+      "relevant_postings": 50,
+      "recency": {
+        "posted_last_7d": 26,
+        "posted_last_30d": 44,
+        "older_than_30d": 6,
+        "unknown_date": 0,
+        "median_age_days": 6.1
+      },
+      "unique_employers": 27,
+      "top_employers": [
+        {
+          "company": "Elastic",
+          "postings": 12
+        },
+        {
+          "company": "Oracle Corporation",
+          "postings": 4
+        },
+        {
+          "company": "Procore",
+          "postings": 3
+        },
+        {
+          "company": "IBM",
+          "postings": 2
+        },
+        {
+          "company": "Jobot",
+          "postings": 2
+        }
+      ]
+    },
+    "compensation": {
+      "currency": "USD",
+      "period": "annual",
+      "disclosed_count": 5,
+      "disclosed_share_pct": 10.0,
+      "predicted_only_count": 45,
+      "missing_count": 0,
+      "disclosed_stats": {
+        "min": 135000,
+        "q25": 150000,
+        "median": 188000,
+        "q75": 200000,
+        "max": 230000
+      },
+      "predicted_stats_reference_only": null
+    },
+    "skills": {
+      "postings_with_extracted_skills": 15,
+      "unique_skills_detected": 12,
+      "top_skills": [
+        {
+          "skill": "Linux",
+          "postings": 5,
+          "share_pct": 10.0
+        },
+        {
+          "skill": "Python",
+          "postings": 5,
+          "share_pct": 10.0
+        },
+        {
+          "skill": "C++",
+          "postings": 4,
+          "share_pct": 8.0
+        },
+        {
+          "skill": "Java",
+          "postings": 4,
+          "share_pct": 8.0
+        },
+        {
+          "skill": "C/C++",
+          "postings": 3,
+          "share_pct": 6.0
+        },
+        {
+          "skill": "Lucene",
+          "postings": 2,
+          "share_pct": 4.0
+        },
+        {
+          "skill": "TypeScript",
+          "postings": 1,
+          "share_pct": 2.0
+        },
+        {
+          "skill": "Rust",
+          "postings": 1,
+          "share_pct": 2.0
+        },
+        {
+          "skill": "Ruby",
+          "postings": 1,
+          "share_pct": 2.0
+        },
+        {
+          "skill": "C",
+          "postings": 1,
+          "share_pct": 2.0
+        },
+        {
+          "skill": "React",
+          "postings": 1,
+          "share_pct": 2.0
+        },
+        {
+          "skill": "GCP",
+          "postings": 1,
+          "share_pct": 2.0
+        }
+      ]
+    },
+    "confidence": {
+      "demand": "High",
+      "compensation": "Medium",
+      "skills": "Medium"
+    },
+    "confidence_thresholds": {
+      "demand": "High >= 25 relevant postings; Medium = 8-24; Low < 8",
+      "compensation": "High >= 15 disclosed postings & >= 25% disclosure rate; Medium >= 5 disclosed; Low < 5",
+      "skills": "High >= 20 skill-bearing postings & top skill >= 5 mentions; Medium >= 8 skill-bearing postings & top skill >= 2; Low otherwise"
+    }
+  }
+}

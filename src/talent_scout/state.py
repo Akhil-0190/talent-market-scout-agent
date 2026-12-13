@@ -43,6 +43,7 @@ class ScoutState(_ScoutStateRequired, total=False):
     # --- Step 3: Search Planning, Tool Fetching & Bounded Retry Loop ---
     search_plan: SearchPlan
     search_retries: int                       # Hard-capped at MAX_SEARCH_RETRIES (2)
+    executed_queries: Annotated[list[str], operator.add]
     raw_postings_count: int                   # Total postings returned before deduplication
     postings: list[JobPosting]                # Deduplicated, sanitized postings
     api_errors: Annotated[list[str], operator.add]

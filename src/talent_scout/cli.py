@@ -22,8 +22,9 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
 
+from talent_scout.config import MAX_SEARCH_RETRIES
 from talent_scout.graph import build_graph
-from talent_scout.models import HiringRequest
+from talent_scout.models import HiringRequest, JobPosting, SearchPlan
 
 console = Console()
 
@@ -82,8 +83,12 @@ def _handle_interrupt(interrupt_payload: dict[str, Any]) -> Any:
 def _render_phase_summary(state: dict[str, Any], thread_id: str) -> None:
     """Display the current run state cleanly (will expand to render the full brief in Phase 4)."""
     refined: HiringRequest | None = state.get("refined_request")
+    plan: SearchPlan | None = state.get("search_plan")
+    postings: list[JobPosting] = state.get("postings") or []
+    executed_queries: list[str] = state.get("executed_queries") or []
     qa_list = state.get("clarification_qa") or []
     assumptions = state.get("assumptions") or []
+    api_errors = state.get("api_errors") or []
     run_log = state.get("run_log") or []
 
     table = Table(title=f"Talent Market Scout — Run Summary (thread: {thread_id[:8]})", show_header=False)
@@ -105,11 +110,57 @@ def _render_phase_summary(state: dict[str, Any], thread_id: str) -> None:
         qa_text = "\n".join(f"• {qa.question} → {qa.answer or '(skipped)'}" for qa in qa_list)
         table.add_row("Clarification Q&A", qa_text)
 
+    if plan:
+        table.add_row(
+            "Final Search Plan",
+            f"country={plan.country_code} | titles={', '.join(plan.title_variants)} | "
+            f"location={plan.location or 'country-wide'} | last {plan.max_days_old}d",
+        )
+        table.add_row(
+            "Search Retries Used",
+            f"{state.get('search_retries', 0)} / {MAX_SEARCH_RETRIES}",
+        )
+
+    if executed_queries:
+        table.add_row("Tool Queries Run", "\n".join(f"• {q}" for q in executed_queries))
+
+    disclosed = sum(
+        1
+        for p in postings
+        if (p.salary_min is not None or p.salary_max is not None) and not p.salary_is_predicted
+    )
+    table.add_row(
+        "Postings Fetched",
+        f"raw={state.get('raw_postings_count', 0)} | unique={len(postings)} | "
+        f"employer-disclosed pay={disclosed}",
+    )
+
+    if api_errors:
+        table.add_row("API Errors", "\n".join(f"• {e}" for e in api_errors))
+
     if assumptions:
-        table.add_row("Assumptions Logged", "\n".join(f"• {a}" for a in assumptions))
+        table.add_row("Assumptions & Caveats", "\n".join(f"• {a}" for a in assumptions))
 
     console.print()
     console.print(table)
+
+    if postings:
+        sample_lines = []
+        for idx, p in enumerate(postings[:3], start=1):
+            sal = (
+                f"{p.currency} {p.salary_min:,.0f}-{p.salary_max:,.0f}"
+                if (p.salary_min and p.salary_max)
+                else (f"{p.currency} {p.salary_min:,.0f}+" if p.salary_min else "No salary listed")
+            )
+            tag = " (predicted)" if p.salary_is_predicted and (p.salary_min or p.salary_max) else ""
+            sample_lines.append(f"{idx}. {escape(p.title)} @ {escape(p.company)} ({escape(p.location)}) — {sal}{tag}")
+        console.print(
+            Panel(
+                "\n".join(sample_lines),
+                title="Sample Fetched Postings (Top 3)",
+                border_style="green",
+            )
+        )
 
     if run_log:
         console.print(

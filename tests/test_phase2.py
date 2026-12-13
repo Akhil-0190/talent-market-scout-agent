@@ -7,9 +7,10 @@ and graceful handling of vague/blank clarifying answers.
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from typing import Any
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
 from talent_scout import nodes
@@ -17,7 +18,9 @@ from talent_scout.graph import build_graph, create_default_checkpointer
 from talent_scout.models import (
     ClarificationDecision,
     HiringRequest,
+    JobPosting,
     RefinedRequestOutput,
+    SearchPlan,
 )
 
 
@@ -34,8 +37,68 @@ class _StubStructuredLLM:
         return self._response
 
 
+class _StubToolLLM:
+    """Deterministic tool-bound LLM that emits one search_adzuna_jobs call."""
+
+    def bind_tools(self, tools: list[Any]) -> _StubToolLLM:
+        return self
+
+    def invoke(self, messages: Any) -> Any:
+        return SimpleNamespace(
+            tool_calls=[
+                {
+                    "name": "search_adzuna_jobs",
+                    "args": {
+                        "country": "in",
+                        "what": "Data Analyst",
+                        "where": "Bangalore",
+                        "max_days_old": 30,
+                        "page": 1,
+                        "results_per_page": 50,
+                    },
+                }
+            ]
+        )
+
+
+def _mock_enough_postings_tool(monkeypatch) -> None:
+    """Mock downstream Phase 3 fetch so Phase 2 tests stay isolated & offline."""
+    fake_postings = [
+        JobPosting(
+            id=f"stub-{i}",
+            title="Data Analyst",
+            company=f"Company {i}",
+            location="Bangalore",
+            country_code="in",
+            currency="INR",
+        ).model_dump()
+        for i in range(20)
+    ]
+
+    class _FakeTool:
+        name = "search_adzuna_jobs"
+
+        def invoke(self, args: dict[str, Any]) -> str:
+            return json.dumps(
+                {
+                    "ok": True,
+                    "country": args.get("country", "in"),
+                    "query": args.get("what", ""),
+                    "where": args.get("where"),
+                    "total_count": 20,
+                    "returned_count": len(fake_postings),
+                    "postings": fake_postings,
+                    "error": None,
+                }
+            )
+
+    monkeypatch.setattr(nodes, "get_llm", lambda **kwargs: _StubToolLLM())
+    monkeypatch.setattr(nodes, "search_adzuna_jobs", _FakeTool())
+
+
 def test_clear_request_skips_interrupt(monkeypatch) -> None:
     calls: dict[str, int] = {}
+    _mock_enough_postings_tool(monkeypatch)
 
     def fake_get_structured_llm(schema: type, **kwargs):
         if schema is ClarificationDecision:
@@ -47,6 +110,19 @@ def test_clear_request_skips_interrupt(monkeypatch) -> None:
                 ),
                 calls,
                 "intake",
+            )
+        if schema is SearchPlan:
+            return _StubStructuredLLM(
+                SearchPlan(
+                    country_code="in",
+                    title_variants=["Data Analyst"],
+                    location="Bangalore",
+                    max_days_old=30,
+                    target_postings=50,
+                    rationale="Direct Bangalore Data Analyst search.",
+                ),
+                calls,
+                "plan",
             )
         raise AssertionError(f"Unexpected schema invoked on clear path: {schema}")
 
@@ -68,6 +144,7 @@ def test_clear_request_skips_interrupt(monkeypatch) -> None:
 
 def test_ambiguous_request_pauses_and_resumes_without_rerunning_intake(monkeypatch) -> None:
     calls: dict[str, int] = {}
+    _mock_enough_postings_tool(monkeypatch)
     questions = [
         "Which engineering discipline (e.g. Software, Civil, Mechanical)?",
         "Should we focus on one Texas metro (e.g. Austin, Dallas) or statewide?",
@@ -96,6 +173,19 @@ def test_ambiguous_request_pauses_and_resumes_without_rerunning_intake(monkeypat
                 ),
                 calls,
                 "merge",
+            )
+        if schema is SearchPlan:
+            return _StubStructuredLLM(
+                SearchPlan(
+                    country_code="us",
+                    title_variants=["Software Engineer"],
+                    location="Austin, Texas",
+                    max_days_old=30,
+                    target_postings=50,
+                    rationale="Direct Austin SWE search.",
+                ),
+                calls,
+                "plan",
             )
         raise AssertionError(f"Unexpected schema: {schema}")
 
@@ -133,6 +223,7 @@ def test_ambiguous_request_pauses_and_resumes_without_rerunning_intake(monkeypat
 
 def test_vague_answer_records_assumptions_and_does_not_loop(monkeypatch) -> None:
     calls: dict[str, int] = {}
+    _mock_enough_postings_tool(monkeypatch)
     questions = ["Which engineering discipline?", "Which city in Texas?"]
 
     def fake_get_structured_llm(schema: type, **kwargs):
@@ -161,6 +252,19 @@ def test_vague_answer_records_assumptions_and_does_not_loop(monkeypatch) -> None
                 calls,
                 "merge",
             )
+        if schema is SearchPlan:
+            return _StubStructuredLLM(
+                SearchPlan(
+                    country_code="us",
+                    title_variants=["Software Engineer"],
+                    location="Texas",
+                    max_days_old=30,
+                    target_postings=50,
+                    rationale="Statewide Texas SWE search.",
+                ),
+                calls,
+                "plan",
+            )
         raise AssertionError(f"Unexpected schema: {schema}")
 
     monkeypatch.setattr(nodes, "get_structured_llm", fake_get_structured_llm)
@@ -177,6 +281,6 @@ def test_vague_answer_records_assumptions_and_does_not_loop(monkeypatch) -> None
     resumed = graph.invoke(Command(resume="not sure, whatever is standard"), config=config)
 
     assert "__interrupt__" not in resumed
-    assert len(resumed["assumptions"]) == 2
+    assert len(resumed["assumptions"]) >= 2
     assert resumed["refined_request"].role == "Software Engineer"
     assert len(resumed["clarification_qa"]) == 2

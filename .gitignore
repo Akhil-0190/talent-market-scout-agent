@@ -13,10 +13,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Local SQLite checkpoints / stores (if used locally)
+# Local SQLite checkpoints / stores / CLI preference memory (if used locally)
 *.db
 *.sqlite
 *.sqlite3
+.talent_scout_memory.json
 
 # Local scratch verification runs
 tmp_verify*/

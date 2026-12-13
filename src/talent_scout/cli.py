@@ -24,8 +24,9 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
 
-from talent_scout.config import MAX_SEARCH_RETRIES
+from talent_scout.config import MAX_SEARCH_RETRIES, REPO_ROOT
 from talent_scout.graph import build_graph
+from talent_scout.memory import PersistentMemoryStore
 from talent_scout.models import HiringRequest, JobPosting, MarketBrief, SearchPlan
 from talent_scout.renderer import save_brief_artifacts
 
@@ -60,6 +61,22 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional directory to save brief.json and brief.md artifacts",
     )
+    parser.add_argument(
+        "--approve-plan",
+        action="store_true",
+        help="Enable optional 2nd HITL pause to approve or edit the SearchPlan before fetching",
+    )
+    parser.add_argument(
+        "--user-id",
+        type=str,
+        default="default",
+        help="User ID for LangGraph Store long-term preference memory (e.g. currency)",
+    )
+    parser.add_argument(
+        "--no-memory",
+        action="store_true",
+        help="Disable persistent disk backing for the LangGraph Store (use clean in-memory store)",
+    )
     return parser.parse_args(argv)
 
 
@@ -84,7 +101,44 @@ def _handle_interrupt(interrupt_payload: dict[str, Any]) -> Any:
             answers[q] = ans.strip()
         return answers
 
-    # Generic fallback for future interrupt types (e.g. Phase 5D plan approval)
+    if interrupt_type == "plan_approval":
+        plan = interrupt_payload.get("search_plan") or {}
+        body = (
+            f"[bold]Country:[/bold] {plan.get('country_code')}\n"
+            f"[bold]Title Variants:[/bold] {', '.join(plan.get('title_variants') or [])}\n"
+            f"[bold]Location:[/bold] {plan.get('location') or 'country-wide'}\n"
+            f"[bold]Max Days Old:[/bold] {plan.get('max_days_old')}\n"
+            f"[bold]Target Postings:[/bold] {plan.get('target_postings')}\n"
+            f"[bold]Rationale:[/bold] {plan.get('rationale', '')}"
+        )
+        console.print(Panel(body, title="HITL Pause #2 — Search Plan Approval", border_style="cyan"))
+        approve = Prompt.ask("Approve this search plan as-is?", choices=["y", "n"], default="y")
+        if approve.lower() == "y":
+            return {"approved": True}
+
+        titles_str = Prompt.ask(
+            "Title variants (comma-separated, press Enter to keep current)",
+            default="",
+        ).strip()
+        loc_str = Prompt.ask(
+            "Location (press Enter to keep current, or type 'country-wide' to clear)",
+            default="",
+        ).strip()
+        days_str = Prompt.ask(
+            "Max days old (press Enter to keep current)",
+            default="",
+        ).strip()
+
+        overrides: dict[str, Any] = {}
+        if titles_str:
+            overrides["title_variants"] = [t.strip() for t in titles_str.split(",") if t.strip()]
+        if loc_str:
+            overrides["location"] = "" if loc_str.lower() == "country-wide" else loc_str
+        if days_str.isdigit():
+            overrides["max_days_old"] = int(days_str)
+        return overrides or {"approved": True}
+
+    # Generic fallback for future interrupt types
     console.print(Panel(str(interrupt_payload), title=f"Agent Pause ({interrupt_type})", border_style="yellow"))
     return Prompt.ask("Your response", default="")
 
@@ -207,8 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     thread_id = args.thread_id or str(uuid.uuid4())
-    config = {"configurable": {"thread_id": thread_id}}
-    graph = build_graph()
+    config = {"configurable": {"thread_id": thread_id, "user_id": args.user_id}}
+    memory_path = None if args.no_memory else (REPO_ROOT / ".talent_scout_memory.json")
+    store = PersistentMemoryStore(persistence_path=memory_path)
+    graph = build_graph(store=store, enable_plan_approval=args.approve_plan)
 
     console.print(
         Panel(

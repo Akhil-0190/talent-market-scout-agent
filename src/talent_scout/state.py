@@ -24,6 +24,16 @@ from talent_scout.models import (
 )
 
 
+class BatchWorkerInput(TypedDict):
+    """Payload passed to each parallel `extract_batch_worker` node via LangGraph `Send`."""
+
+    batch: list[JobPosting]
+    batch_index: int
+    total_batches: int
+    refined_request: HiringRequest
+    search_plan: SearchPlan | None
+
+
 class _ScoutStateRequired(TypedDict):
     """Fields that must be supplied when starting a graph run."""
 

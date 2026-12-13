@@ -17,7 +17,9 @@ import json
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.types import interrupt
+from langchain_core.runnables import RunnableConfig
+from langgraph.store.base import BaseStore
+from langgraph.types import Send, interrupt
 
 from talent_scout.analytics import compute_market_metrics
 from talent_scout.config import (
@@ -27,6 +29,7 @@ from talent_scout.config import (
     get_llm,
     get_structured_llm,
 )
+from talent_scout.memory import load_user_preferences, save_user_preferences
 from talent_scout.models import (
     BatchExtraction,
     ClarificationDecision,
@@ -49,7 +52,7 @@ from talent_scout.prompts import (
     WRITE_BRIEF_SYSTEM_PROMPT,
 )
 from talent_scout.renderer import render_markdown
-from talent_scout.state import ScoutState
+from talent_scout.state import BatchWorkerInput, ScoutState
 from talent_scout.tools.adzuna import deduplicate_postings, search_adzuna_jobs
 
 # Guardrail cap on tool calls executed inside a single fetch pass (protects API quota)
@@ -114,9 +117,40 @@ def _normalize_resume_answers(
 # ---------------------------------------------------------------------------
 
 
-def intake_node(state: ScoutState) -> dict[str, Any]:
-    """Step 1: Inspect the typed hiring request and decide if clarification is needed."""
+def _get_user_id(config: RunnableConfig | None) -> str:
+    if not config:
+        return "default"
+    configurable = config.get("configurable") or {}
+    return str(configurable.get("user_id") or "default").strip() or "default"
+
+
+def intake_node(
+    state: ScoutState,
+    config: RunnableConfig,
+    *,
+    store: BaseStore,
+) -> dict[str, Any]:
+    """Step 1: Hydrate saved LangGraph Store preferences and assess request clarity."""
     req = state["request"]
+    user_id = _get_user_id(config)
+    saved_prefs = load_user_preferences(store, user_id)
+
+    applied_prefs: dict[str, Any] = {}
+    if req.currency is None and saved_prefs.get("currency"):
+        applied_prefs["currency"] = saved_prefs["currency"]
+    if req.work_mode is None and saved_prefs.get("work_mode"):
+        applied_prefs["work_mode"] = saved_prefs["work_mode"]
+
+    logs: list[str] = []
+    mem_assumptions: list[str] = []
+    if applied_prefs:
+        req = req.model_copy(update=applied_prefs)
+        pref_desc = ", ".join(f"{k}={v}" for k, v in applied_prefs.items())
+        logs.append(f"[memory] Applied remembered LangGraph Store preference(s) for '{user_id}': {pref_desc}")
+        mem_assumptions.append(
+            f"Applied saved user preference(s) from long-term memory ({pref_desc})."
+        )
+
     structured_llm = get_structured_llm(ClarificationDecision)
 
     decision: ClarificationDecision = structured_llm.invoke(
@@ -137,11 +171,14 @@ def intake_node(state: ScoutState) -> dict[str, Any]:
         if decision.is_clear
         else f"AMBIGUOUS ({len(decision.questions)} question(s))"
     )
+    logs.append(f"[intake] Request assessed as {status}: {decision.ambiguity_reason}")
     return {
+        "request": req,
         "is_request_clear": decision.is_clear,
         "ambiguity_reason": decision.ambiguity_reason,
         "clarifying_questions": decision.questions,
-        "run_log": [f"[intake] Request assessed as {status}: {decision.ambiguity_reason}"],
+        "assumptions": mem_assumptions,
+        "run_log": logs,
     }
 
 
@@ -202,16 +239,35 @@ def clarify_node(state: ScoutState) -> dict[str, Any]:
     }
 
 
-def finalize_intake_node(state: ScoutState) -> dict[str, Any]:
-    """Normalize state after intake/clarification so downstream nodes always read `refined_request`."""
+def finalize_intake_node(
+    state: ScoutState,
+    config: RunnableConfig,
+    *,
+    store: BaseStore,
+) -> dict[str, Any]:
+    """Normalize `refined_request` and persist explicit user preferences to LangGraph Store."""
     refined = state.get("refined_request") or state["request"]
     qa = state.get("clarification_qa", [])
+    user_id = _get_user_id(config)
+
+    logs = [f"[finalize_intake] Active target: '{refined.role}' in '{refined.location}'"]
+
+    if store is not None and (refined.currency or refined.work_mode):
+        before = load_user_preferences(store, user_id)
+        after = save_user_preferences(
+            store,
+            user_id,
+            currency=refined.currency,
+            work_mode=refined.work_mode,
+        )
+        if after != before:
+            pref_desc = ", ".join(f"{k}={v}" for k, v in after.items())
+            logs.append(f"[memory] Saved user preference(s) for '{user_id}' to LangGraph Store: {pref_desc}")
+
     return {
         "refined_request": refined,
         "clarification_qa": qa,
-        "run_log": [
-            f"[finalize_intake] Active target: '{refined.role}' in '{refined.location}'"
-        ],
+        "run_log": logs,
     }
 
 
@@ -247,6 +303,66 @@ def plan_search_node(state: ScoutState) -> dict[str, Any]:
             f"location={plan.location or 'country-wide'}, max_days_old={plan.max_days_old}"
         ],
     }
+
+
+def approve_plan_node(state: ScoutState) -> dict[str, Any]:
+    """Optional Tier 2 HITL pause (Phase 5D): let user approve or edit SearchPlan before fetching."""
+    plan = state["search_plan"]
+
+    # Pause on line 1 with zero side effects before interrupt()
+    decision = interrupt(
+        {
+            "type": "plan_approval",
+            "search_plan": plan.model_dump(),
+            "instructions": (
+                "Approve this search plan or provide overrides for "
+                "`title_variants`, `location`, or `max_days_old`."
+            ),
+        }
+    )
+
+    if (
+        decision is None
+        or decision is True
+        or (isinstance(decision, str) and decision.strip().lower() in {"", "approve", "yes", "y", "ok"})
+    ):
+        return {"run_log": ["[approve_plan] User approved the drafted SearchPlan as-is."]}
+
+    if isinstance(decision, dict):
+        if decision.get("approved") is True and not any(
+            k in decision for k in ("title_variants", "location", "max_days_old", "country_code", "target_postings")
+        ):
+            return {"run_log": ["[approve_plan] User approved the drafted SearchPlan as-is."]}
+
+        merged_data = plan.model_dump()
+        changed_fields: list[str] = []
+        for field in ("country_code", "title_variants", "location", "max_days_old", "target_postings"):
+            if field in decision and decision[field] is not None:
+                merged_data[field] = decision[field]
+                changed_fields.append(field)
+        # Allow explicit clearing of location to country-wide via {"location": ""}
+        if "location" in decision and decision["location"] == "":
+            merged_data["location"] = None
+
+        if changed_fields:
+            try:
+                updated_plan = SearchPlan.model_validate(merged_data)
+                return {
+                    "search_plan": updated_plan,
+                    "run_log": [
+                        f"[approve_plan] User edited SearchPlan ({', '.join(changed_fields)}) -> "
+                        f"titles={updated_plan.title_variants}, location={updated_plan.location or 'country-wide'}, "
+                        f"max_days_old={updated_plan.max_days_old}"
+                    ],
+                }
+            except Exception as exc:
+                return {
+                    "run_log": [
+                        f"[approve_plan] Ignored invalid plan override ({exc}); keeping drafted SearchPlan."
+                    ]
+                }
+
+    return {"run_log": ["[approve_plan] Kept drafted SearchPlan."]}
 
 
 def fetch_postings_node(state: ScoutState) -> dict[str, Any]:
@@ -470,6 +586,61 @@ def extract_single_batch(
         ]
     )
     return result.extractions
+
+
+def fan_out_batches(state: ScoutState) -> list[Send] | Literal["compute_metrics"]:
+    """Phase 5A: Fan out posting chunks concurrently using LangGraph's `Send` API."""
+    postings: list[JobPosting] = list(state.get("postings") or [])
+    if not postings:
+        return "compute_metrics"
+
+    refined = state.get("refined_request") or state["request"]
+    plan = state.get("search_plan")
+    chunks = [postings[i : i + BATCH_SIZE] for i in range(0, len(postings), BATCH_SIZE)]
+
+    return [
+        Send(
+            "extract_batch_worker",
+            {
+                "batch": chunk,
+                "batch_index": idx,
+                "total_batches": len(chunks),
+                "refined_request": refined,
+                "search_plan": plan,
+            },
+        )
+        for idx, chunk in enumerate(chunks, start=1)
+    ]
+
+
+def extract_batch_worker_node(worker_state: BatchWorkerInput) -> dict[str, Any]:
+    """Phase 5A parallel worker invoked via LangGraph `Send` for a single posting chunk."""
+    batch = worker_state["batch"]
+    idx = worker_state["batch_index"]
+    total = worker_state["total_batches"]
+    refined = worker_state["refined_request"]
+    plan = worker_state.get("search_plan")
+
+    try:
+        extracted = extract_single_batch(batch, refined, plan)
+        return {
+            "batch_extractions": extracted,
+            "run_log": [
+                f"[extract_batch {idx}/{total}] Parallel worker extracted {len(extracted)} "
+                f"record(s) from {len(batch)} posting(s)."
+            ],
+        }
+    except Exception as exc:
+        err_msg = f"Parallel batch {idx}/{total} extraction failed ({type(exc).__name__}: {exc})."
+        fallback = [
+            PostingExtraction(posting_id=p.id, is_relevant=True, skills=[])
+            for p in batch
+        ]
+        return {
+            "batch_extractions": fallback,
+            "api_errors": [err_msg],
+            "run_log": [f"[extract_batch {idx}/{total}] WARNING — {err_msg}"],
+        }
 
 
 def extract_batches_node(state: ScoutState) -> dict[str, Any]:

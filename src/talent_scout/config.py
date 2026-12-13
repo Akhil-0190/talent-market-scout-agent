@@ -119,10 +119,34 @@ def get_llm(*, use_fallback: bool = False) -> ChatGoogleGenerativeAI:
 T = TypeVar("T", bound=BaseModel)
 
 
-def get_structured_llm(schema: type[T], *, use_fallback: bool = False):
-    """Return a runnable bound to a strict Pydantic output schema.
+def get_structured_llm(
+    schema: type[T], *, use_fallback: bool = False, max_retries: int = 2
+):
+    """Return a runnable bound to a strict Pydantic output schema with retries & fallback.
 
-    Extension seam (Phase 5B): retry + fallback model chains plug in right here.
+    Phase 5B resilience strategy:
+    1. Wraps the primary structured runnable (`gemini-3.5-flash-lite`) with `.with_retry()`
+       so transient API hiccups or occasional malformed JSON outputs retry automatically.
+    2. Chains `.with_fallbacks([fallback_structured])` using `gemini-3.1-flash-lite`
+       (independent 500 RPD quota) if the primary model still fails or returns invalid schema.
     """
-    llm = get_llm(use_fallback=use_fallback)
-    return llm.with_structured_output(schema)
+    settings = get_settings()
+    primary = (
+        get_llm(use_fallback=use_fallback)
+        .with_structured_output(schema)
+        .with_retry(stop_after_attempt=max(1, max_retries))
+    )
+
+    if (
+        not use_fallback
+        and settings.gemini_fallback_model
+        and settings.gemini_fallback_model != settings.gemini_model
+    ):
+        fallback = (
+            get_llm(use_fallback=True)
+            .with_structured_output(schema)
+            .with_retry(stop_after_attempt=max(1, max_retries))
+        )
+        return primary.with_fallbacks([fallback])
+
+    return primary

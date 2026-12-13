@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Talent Market Scout Agent</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --border: #e2e6f0;
+      --text: #182032;
+      --muted: #5a657d;
+      --accent: #4338ca;
+      --accent-hover: #3730a3;
+      --high-bg: #dcfce7;
+      --high-fg: #166534;
+      --med-bg: #fef3c7;
+      --med-fg: #92400e;
+      --low-bg: #fee2e2;
+      --low-fg: #991b1b;
+      --pause-bg: #fffbeb;
+      --pause-border: #f59e0b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: linear-gradient(135deg, #312e81 0%, #4338ca 60%, #6366f1 100%);
+      color: #fff;
+      padding: 1.5rem 1.25rem;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      letter-spacing: -0.01em;
+    }
+
+    header p {
+      margin: 0.35rem 0 0;
+      opacity: 0.9;
+      font-size: 0.95rem;
+    }
+
+    main {
+      padding: 1.5rem 1.25rem 3rem;
+      display: grid;
+      gap: 1.25rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    .card h2 {
+      margin: 0 0 0.85rem;
+      font-size: 1.1rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.85rem;
+    }
+
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 0.25rem;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+    }
+
+    input:focus, select:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.9rem;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    .checkbox-row input { width: auto; }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.6rem 1.15rem;
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    button.secondary {
+      background: #eef2ff;
+      color: var(--accent);
+      border: 1px solid #c7d2fe;
+    }
+
+    button.secondary:hover:not(:disabled) { background: #e0e7ff; }
+
+    .memory-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-top: 0.85rem;
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px dashed var(--border);
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .status-banner {
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      display: none;
+    }
+
+    .status-banner.loading {
+      display: block;
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+      color: #312e81;
+    }
+
+    .status-banner.error {
+      display: block;
+      background: var(--low-bg);
+      border: 1px solid #fca5a5;
+      color: var(--low-fg);
+    }
+
+    .pause-card {
+      background: var(--pause-bg);
+      border: 1.5px solid var(--pause-border);
+    }
+
+    .question-item {
+      margin-bottom: 0.85rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.18rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .badge-high, .badge-favourable { background: var(--high-bg); color: var(--high-fg); }
+    .badge-medium, .badge-competitive { background: var(--med-bg); color: var(--med-fg); }
+    .badge-low, .badge-hard { background: var(--low-bg); color: var(--low-fg); }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: #f8fafc;
+      font-weight: 700;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.35rem;
+    }
+
+    .chip {
+      background: #eef2ff;
+      color: #3730a3;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .hidden { display: none; }
+
+    ul.clean-list {
+      margin: 0.4rem 0 0;
+      padding-left: 1.2rem;
+    }
+
+    ul.clean-list li { margin-bottom: 0.3rem; }
+
+    details {
+      margin-top: 1rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.75rem;
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    pre.trace {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.85rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>Talent Market Scout Agent</h1>
+      <p>LangGraph human-in-the-loop market intelligence grounded in live Adzuna job postings</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Step 1: Hiring Request Form -->
+    <section class="card" aria-labelledby="intake-heading">
+      <h2 id="intake-heading">1. Hiring Request</h2>
+      <form id="scout-form">
+        <div class="grid-2">
+          <div>
+            <label for="role">Job Role *</label>
+            <input id="role" name="role" type="text" required placeholder="e.g. Data Analyst or Engineer" />
+          </div>
+          <div>
+            <label for="location">Location *</label>
+            <input id="location" name="location" type="text" required placeholder="e.g. Bangalore, India or Texas" />
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-top: 0.85rem;">
+          <div>
+            <label for="seniority">Seniority (optional)</label>
+            <input id="seniority" name="seniority" type="text" placeholder="e.g. Mid-level, Senior" />
+          </div>
+          <div>
+            <label for="work_mode">Work Mode (optional)</label>
+            <select id="work_mode" name="work_mode">
+              <option value="">Auto / Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">On-site</option>
+              <option value="any">Any</option>
+            </select>
+          </div>
+          <div>
+            <label for="currency">Preferred Currency (optional)</label>
+            <input id="currency" name="currency" type="text" maxlength="5" placeholder="e.g. INR, USD, GBP" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top: 0.85rem;">
+          <div>
+            <label for="user_id">User ID (LangGraph Store Memory)</label>
+            <input id="user_id" name="user_id" type="text" value="default" />
+          </div>
+          <div>
+            <label for="notes">Extra Notes (optional)</label>
+            <input id="notes" name="notes" type="text" placeholder="Any extra context for the scout" />
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="approve_plan" type="checkbox" />
+          <span>Enable 2nd pause: review &amp; edit the Search Plan before fetching postings</span>
+        </label>
+
+        <div class="memory-bar">
+          <span id="memory-status">Remembered preferences: loading...</span>
+          <button type="button" id="clear-memory-btn" class="secondary" style="padding: 0.3rem 0.65rem; font-size: 0.8rem;">
+            Clear Saved Memory
+          </button>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="run-btn">Run Market Scout</button>
+          <button type="button" class="secondary" id="preset-clear">Try Clear Example</button>
+          <button type="button" class="secondary" id="preset-ambig">Try Ambiguous Example</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite"></div>
+
+    <!-- Step 2 / 3b: Dynamic HITL Interrupt Card -->
+    <section id="pause-section" class="card pause-card hidden" aria-labelledby="pause-heading">
+      <h2 id="pause-heading">Agent Paused — Input Needed</h2>
+      <p id="pause-reason" class="muted" style="margin-top: 0;"></p>
+      <form id="resume-form">
+        <div id="pause-fields"></div>
+        <div class="actions">
+          <button type="submit" id="resume-btn">Resume Agent from Checkpoint</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Step 5: Completed Market Brief -->
+    <section id="brief-section" class="card hidden" aria-labelledby="brief-heading">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 0.75rem;">
+        <div>
+          <h2 id="brief-heading" style="margin-bottom: 0.25rem;"></h2>
+          <div id="outlook-row"></div>
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <button type="button" class="secondary" id="download-md-btn">Download Markdown</button>
+          <button type="button" class="secondary" id="download-json-btn">Download JSON</button>
+        </div>
+      </div>
+
+      <h3 style="margin-top: 1.15rem; margin-bottom: 0.35rem; font-size: 1rem;">Summary</h3>
+      <p id="brief-summary" style="margin-top: 0;"></p>
+
+      <h3 style="margin-top: 1.15rem; margin-bottom: 0.45rem; font-size: 1rem;">Key Market Insights</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Dimension</th>
+              <th>Confidence</th>
+              <th>Postings</th>
+              <th>Finding</th>
+            </tr>
+          </thead>
+          <tbody id="insights-tbody"></tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top: 1.25rem; margin-bottom: 0.45rem; font-size: 1rem;">Recommendations</h3>
+      <div id="recommendations-box"></div>
+
+      <h3 style="margin-top: 1.25rem; margin-bottom: 0.45rem; font-size: 1rem;">Evidence Snapshot</h3>
+      <ul id="evidence-list" class="clean-list"></ul>
+
+      <h3 style="margin-top: 1.25rem; margin-bottom: 0.45rem; font-size: 1rem;">Run Notes &amp; Assumptions</h3>
+      <ul id="run-notes-list" class="clean-list"></ul>
+
+      <details>
+        <summary>Graph Execution Trace</summary>
+        <pre id="trace-pre" class="trace"></pre>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      threadId: null,
+      interruptType: null,
+      interruptPayload: null,
+      lastBrief: null,
+      lastMarkdown: "",
+    };
+
+    const form = document.getElementById("scout-form");
+    const runBtn = document.getElementById("run-btn");
+    const statusBanner = document.getElementById("status-banner");
+    const pauseSection = document.getElementById("pause-section");
+    const pauseHeading = document.getElementById("pause-heading");
+    const pauseReason = document.getElementById("pause-reason");
+    const pauseFields = document.getElementById("pause-fields");
+    const resumeForm = document.getElementById("resume-form");
+    const resumeBtn = document.getElementById("resume-btn");
+    const briefSection = document.getElementById("brief-section");
+    const userIdInput = document.getElementById("user_id");
+    const memoryStatus = document.getElementById("memory-status");
+
+    function setStatus(type, msg) {
+      statusBanner.className = "status-banner " + (type || "");
+      statusBanner.textContent = msg || "";
+      if (!type) statusBanner.style.display = "none";
+      else statusBanner.style.display = "block";
+    }
+
+    function fmtMoney(val, currency) {
+      if (val === null || val === undefined) return "N/A";
+      return `${currency} ${Number(val).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+    }
+
+    function badgeClass(label) {
+      const low = String(label || "").toLowerCase();
+      if (low === "high" || low === "favourable") return "badge badge-high";
+      if (low === "medium" || low === "competitive") return "badge badge-medium";
+      return "badge badge-low";
+    }
+
+    async function refreshMemory() {
+      const uid = userIdInput.value.trim() || "default";
+      try {
+        const res = await fetch(`/api/preferences/${encodeURIComponent(uid)}`);
+        const data = await res.json();
+        const prefs = data.preferences || {};
+        const entries = Object.entries(prefs);
+        memoryStatus.textContent = entries.length
+          ? `LangGraph Store memory for "${uid}": ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`
+          : `LangGraph Store memory for "${uid}": none saved yet`;
+      } catch {
+        memoryStatus.textContent = "LangGraph Store memory unavailable";
+      }
+    }
+
+    document.getElementById("clear-memory-btn").addEventListener("click", async () => {
+      const uid = userIdInput.value.trim() || "default";
+      await fetch(`/api/preferences/${encodeURIComponent(uid)}`, { method: "DELETE" });
+      await refreshMemory();
+    });
+
+    userIdInput.addEventListener("change", refreshMemory);
+
+    document.getElementById("preset-clear").addEventListener("click", () => {
+      document.getElementById("role").value = "Data Analyst";
+      document.getElementById("location").value = "Bangalore, India";
+    });
+
+    document.getElementById("preset-ambig").addEventListener("click", () => {
+      document.getElementById("role").value = "Engineer";
+      document.getElementById("location").value = "Texas";
+    });
+
+    function renderPause(threadId, payload) {
+      state.threadId = threadId;
+      state.interruptType = payload.type || "clarification";
+      state.interruptPayload = payload;
+      pauseFields.innerHTML = "";
+      briefSection.classList.add("hidden");
+      pauseSection.classList.remove("hidden");
+
+      if (state.interruptType === "clarification") {
+        pauseHeading.textContent = "Human-in-the-Loop Pause — Clarifying Questions";
+        pauseReason.textContent = payload.reason || "Please clarify so we can run a targeted search.";
+        (payload.questions || []).forEach((q, idx) => {
+          const wrap = document.createElement("div");
+          wrap.className = "question-item";
+          const lbl = document.createElement("label");
+          lbl.htmlFor = `clarify-q-${idx}`;
+          lbl.textContent = `${idx + 1}. ${q}`;
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.id = `clarify-q-${idx}`;
+          inp.dataset.question = q;
+          inp.placeholder = "Type your answer (or leave blank to let the agent assume)";
+          wrap.append(lbl, inp);
+          pauseFields.appendChild(wrap);
+        });
+        resumeBtn.textContent = "Submit Answers & Resume";
+      } else if (state.interruptType === "plan_approval") {
+        const plan = payload.search_plan || {};
+        pauseHeading.textContent = "HITL Pause #2 — Approve or Edit Search Plan";
+        pauseReason.textContent = plan.rationale || payload.instructions || "";
+
+        const fields = [
+          {
+            id: "plan-titles",
+            label: "Title Variants (comma-separated)",
+            value: (plan.title_variants || []).join(", "),
+            type: "text",
+          },
+          {
+            id: "plan-location",
+            label: "Location (leave blank for country-wide)",
+            value: plan.location || "",
+            type: "text",
+          },
+          {
+            id: "plan-days",
+            label: "Max Posting Age (days)",
+            value: plan.max_days_old || 30,
+            type: "number",
+          },
+        ];
+
+        fields.forEach((f) => {
+          const wrap = document.createElement("div");
+          wrap.className = "question-item";
+          const lbl = document.createElement("label");
+          lbl.htmlFor = f.id;
+          lbl.textContent = f.label;
+          const inp = document.createElement("input");
+          inp.type = f.type;
+          inp.id = f.id;
+          inp.value = f.value;
+          wrap.append(lbl, inp);
+          pauseFields.appendChild(wrap);
+        });
+        resumeBtn.textContent = "Approve Plan & Fetch Postings";
+      }
+    }
+
+    function renderBrief(data) {
+      pauseSection.classList.add("hidden");
+      briefSection.classList.remove("hidden");
+      const brief = data.brief;
+      state.lastBrief = brief;
+      state.lastMarkdown = data.markdown || "";
+
+      document.getElementById("brief-heading").textContent = `${brief.role} — ${brief.location}`;
+
+      const outlookRow = document.getElementById("outlook-row");
+      outlookRow.innerHTML = "";
+      const pill = document.createElement("span");
+      pill.className = badgeClass(brief.hiring_outlook);
+      pill.textContent = brief.hiring_outlook;
+      const reasonSpan = document.createElement("span");
+      reasonSpan.className = "muted";
+      reasonSpan.style.marginLeft = "0.5rem";
+      reasonSpan.textContent = brief.outlook_reason;
+      outlookRow.append(pill, reasonSpan);
+
+      document.getElementById("brief-summary").textContent = brief.summary;
+
+      const tbody = document.getElementById("insights-tbody");
+      tbody.innerHTML = "";
+      (brief.insights || []).forEach((ins) => {
+        const tr = document.createElement("tr");
+        const tdDim = document.createElement("td");
+        tdDim.textContent = ins.dimension;
+
+        const tdConf = document.createElement("td");
+        const cBadge = document.createElement("span");
+        cBadge.className = badgeClass(ins.confidence);
+        cBadge.textContent = ins.confidence;
+        tdConf.appendChild(cBadge);
+
+        const tdCnt = document.createElement("td");
+        tdCnt.textContent = String(ins.supporting_postings_count);
+
+        const tdFind = document.createElement("td");
+        tdFind.textContent = `${ins.finding} (${ins.evidence_note})`;
+
+        tr.append(tdDim, tdConf, tdCnt, tdFind);
+        tbody.appendChild(tr);
+      });
+
+      const recBox = document.getElementById("recommendations-box");
+      recBox.innerHTML = "";
+      const rec = brief.recommendations;
+      const recItems = [
+        ["Suggested Job Title", rec.suggested_job_title],
+        ["Recommended Salary Band", rec.salary_band],
+        ["Campaign Positioning", rec.positioning_notes],
+      ];
+      recItems.forEach(([k, v]) => {
+        const p = document.createElement("p");
+        p.style.margin = "0.3rem 0";
+        const strong = document.createElement("strong");
+        strong.textContent = `${k}: `;
+        p.append(strong, document.createTextNode(v));
+        recBox.appendChild(p);
+      });
+      const chipsWrap = document.createElement("div");
+      chipsWrap.className = "chips";
+      (rec.top_skills || []).forEach((sk) => {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = sk;
+        chipsWrap.appendChild(chip);
+      });
+      recBox.appendChild(chipsWrap);
+
+      // Evidence Snapshot
+      const evList = document.getElementById("evidence-list");
+      evList.innerHTML = "";
+      const snap = brief.metrics_snapshot || {};
+      const demand = snap.demand || {};
+      const recency = demand.recency || {};
+      const comp = snap.compensation || {};
+      const skills = (snap.skills || {}).top_skills || [];
+
+      const addEv = (label, text) => {
+        const li = document.createElement("li");
+        const b = document.createElement("strong");
+        b.textContent = `${label}: `;
+        li.append(b, document.createTextNode(text));
+        evList.appendChild(li);
+      };
+
+      addEv(
+        "Volume & Recency",
+        `${demand.relevant_postings ?? 0} relevant (${demand.unique_postings_deduped ?? 0} unique / ${demand.raw_postings_fetched ?? 0} raw); ${recency.posted_last_7d ?? 0} in last 7d, ${recency.posted_last_30d ?? 0} in last 30d`
+      );
+      if ((demand.top_employers || []).length) {
+        addEv(
+          "Top Hiring Employers",
+          demand.top_employers.map((e) => `${e.company} (${e.postings})`).join(", ")
+        );
+      }
+      if (comp.disclosed_stats) {
+        const s = comp.disclosed_stats;
+        addEv(
+          `Compensation (${comp.currency}, annual)`,
+          `Median ${fmtMoney(s.median, comp.currency)} | Middle 50%: ${fmtMoney(s.q25, comp.currency)} – ${fmtMoney(s.q75, comp.currency)} | Disclosed by ${comp.disclosed_count} postings (${comp.disclosed_share_pct}%)`
+        );
+      } else {
+        addEv(
+          `Compensation (${comp.currency || ""}, annual)`,
+          `0% employer-disclosed pay (${comp.predicted_only_count ?? 0} Adzuna-predicted excluded)`
+        );
+      }
+      if (skills.length) {
+        addEv(
+          "Top Skills (1/posting)",
+          skills.slice(0, 10).map((s) => `${s.skill} (${s.postings} / ${s.share_pct}%)`).join(", ")
+        );
+      }
+
+      // Run Notes
+      const rnList = document.getElementById("run-notes-list");
+      rnList.innerHTML = "";
+      const rn = brief.run_notes || {};
+      const addRn = (text) => {
+        const li = document.createElement("li");
+        li.textContent = text;
+        rnList.appendChild(li);
+      };
+      addRn(
+        `Postings analysed: ${rn.relevant_postings_analysed} relevant (${rn.unique_postings_deduped} unique, ${rn.total_raw_postings_fetched} raw) | Search retries used: ${rn.search_retries_used}/2`
+      );
+      (rn.questions_asked || []).forEach((qa) => {
+        addRn(`Clarification Q: ${qa.question} -> A: ${qa.answer || "(skipped)"}`);
+      });
+      (rn.assumptions_and_caveats || []).forEach((c) => addRn(`Caveat: ${c}`));
+
+      document.getElementById("trace-pre").textContent = (data.run_log || []).join("\n");
+      refreshMemory();
+    }
+
+    function handleOutcome(data) {
+      if (data.status === "paused") {
+        setStatus("", "");
+        renderPause(data.thread_id, data.interrupt || {});
+      } else if (data.status === "completed") {
+        setStatus("", "");
+        renderBrief(data);
+      }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      runBtn.disabled = true;
+      pauseSection.classList.add("hidden");
+      briefSection.classList.add("hidden");
+      setStatus("loading", "Running Talent Market Scout Agent (intake, Adzuna tool fetch & parallel analysis)...");
+
+      try {
+        const payload = {
+          role: document.getElementById("role").value.trim(),
+          location: document.getElementById("location").value.trim(),
+          seniority: document.getElementById("seniority").value.trim() || null,
+          work_mode: document.getElementById("work_mode").value || null,
+          currency: document.getElementById("currency").value.trim() || null,
+          notes: document.getElementById("notes").value.trim() || null,
+          user_id: userIdInput.value.trim() || "default",
+          enable_plan_approval: document.getElementById("approve_plan").checked,
+        };
+
+        const res = await fetch("/api/runs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        handleOutcome(data);
+      } catch (err) {
+        setStatus("error", `Error: ${err.message}`);
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+
+    resumeForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      resumeBtn.disabled = true;
+      setStatus("loading", "Resuming graph from checkpoint via Command(resume=...)...");
+
+      try {
+        let resumePayload;
+        if (state.interruptType === "clarification") {
+          resumePayload = {};
+          pauseFields.querySelectorAll("input[data-question]").forEach((inp) => {
+            resumePayload[inp.dataset.question] = inp.value.trim();
+          });
+        } else if (state.interruptType === "plan_approval") {
+          const titlesRaw = document.getElementById("plan-titles").value;
+          const locRaw = document.getElementById("plan-location").value.trim();
+          const daysRaw = parseInt(document.getElementById("plan-days").value, 10);
+          resumePayload = {
+            title_variants: titlesRaw.split(",").map((s) => s.trim()).filter(Boolean),
+            location: locRaw,
+            max_days_old: Number.isFinite(daysRaw) ? daysRaw : 30,
+          };
+        }
+
+        const res = await fetch(`/api/runs/${encodeURIComponent(state.threadId)}/resume`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ response: resumePayload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        handleOutcome(data);
+      } catch (err) {
+        setStatus("error", `Error: ${err.message}`);
+      } finally {
+        resumeBtn.disabled = false;
+      }
+    });
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("download-json-btn").addEventListener("click", () => {
+      if (!state.lastBrief) return;
+      downloadFile("market_brief.json", JSON.stringify(state.lastBrief, null, 2), "application/json");
+    });
+
+    document.getElementById("download-md-btn").addEventListener("click", () => {
+      if (!state.lastMarkdown) return;
+      downloadFile("market_brief.md", state.lastMarkdown, "text/markdown");
+    });
+
+    refreshMemory();
+  </script>
+</body>
+</html>

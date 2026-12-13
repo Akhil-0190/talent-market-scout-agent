@@ -91,7 +91,7 @@ Defined in [`src/talent_scout/config.py`](src/talent_scout/config.py) and comput
 
 ### 2. Install Dependencies
 ```bash
-git clone <your-public-repo-url>
+git clone https://github.com/Akhil-0190/talent-market-scout-agent.git
 cd talent-market-scout-agent
 
 python -m venv .venv

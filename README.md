@@ -153,3 +153,9 @@ Runs 28 automated tests covering Pydantic invariants, real Adzuna fixture parsin
 - **Low employer pay disclosure:** In many markets, employers omit salaries (or Adzuna fills in ML-predicted estimates). Predicted salaries are explicitly excluded from disclosure stats.
 - **Static reference FX rates:** Cross-currency normalization uses a static USD reference table (documented in Run Notes) rather than live FX feeds.
 - **In-memory checkpointer:** `MemorySaver` works cleanly for single-process CLI and local web demos, but active paused threads do not survive server restarts (production would swap in `PostgresSaver` / `SqliteSaver`).
+
+---
+
+## License
+
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

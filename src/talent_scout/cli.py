@@ -144,7 +144,7 @@ def _handle_interrupt(interrupt_payload: dict[str, Any]) -> Any:
 
 
 def _render_phase_summary(state: dict[str, Any], thread_id: str) -> None:
-    """Display the current run state cleanly (will expand to render the full brief in Phase 4)."""
+    """Display the completed run summary, sample postings, market brief, and execution trace."""
     refined: HiringRequest | None = state.get("refined_request")
     plan: SearchPlan | None = state.get("search_plan")
     postings: list[JobPosting] = state.get("postings") or []

@@ -1,6 +1,6 @@
 """LangGraph StateGraph assembly for the Talent Market Scout Agent.
 
-Full graph topology (Tier 1 + Tier 2 Send & 2nd Pause + Tier 3 Store):
+Full graph topology (HITL + Parallel Send + Store Memory):
     START -> intake                             # Hydrates saved preferences from LangGraph Store
     intake --(route_after_intake)--> clarify | finalize_intake
     clarify -> finalize_intake                  # Saves explicit preferences back to LangGraph Store

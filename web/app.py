@@ -1,4 +1,4 @@
-"""Minimal FastAPI Web Backend for the Talent Market Scout Agent (Phase 5E).
+"""Minimal FastAPI Web Backend for the Talent Market Scout Agent.
 
 Wraps the exact same compiled LangGraph StateGraph (checkpointer + Store) used by
 the CLI, exposing clean HTTP endpoints to start runs, handle `interrupt()` pauses,

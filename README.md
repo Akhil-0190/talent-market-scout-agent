@@ -74,11 +74,11 @@ Defined in [`src/talent_scout/config.py`](src/talent_scout/config.py) and comput
 
 ---
 
-## Features Implemented
+## Key Capabilities
 
-- **Minimum Bar (Core):** Explicit `StateGraph` + typed `ScoutState`; `interrupt()` + `Command(resume=...)` backed by allowlisted `MemorySaver`; conditional edges for clarity routing and bounded 2-retry search broadening; Adzuna API wrapped as a LangChain `@tool` bound to Gemini; Pydantic structured outputs (JSON + Markdown); edge-case resilience (`>200` postings, niche/0-result roles, vague Q&A, hourly/monthly/missing/predicted salaries, HTTP 429/5xx/timeouts).
-- **Good to Have:** Parallel batch extraction via LangGraph `Send` API; structured-output retries + automatic fallback model (`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`); optional 2nd HITL pause to approve/edit the `SearchPlan`; minimal FastAPI + single-page Web UI with JSON/Markdown downloads; Docker/Render deployment config.
-- **Stretch Goal:** Long-term preference memory via LangGraph `Store` (`PersistentMemoryStore` subclassing `InMemoryStore`) remembering user `currency` and `work_mode` across separate runs and threads.
+- **Core Agent Workflow:** Explicit `StateGraph` + typed `ScoutState`; `interrupt()` + `Command(resume=...)` backed by allowlisted `MemorySaver`; conditional edges for clarity routing and bounded 2-retry search broadening; Adzuna API wrapped as a LangChain `@tool` bound to Gemini; Pydantic structured outputs (JSON + Markdown); edge-case resilience (`>200` postings, niche/0-result roles, vague Q&A, hourly/monthly/missing/predicted salaries, HTTP 429/5xx/timeouts).
+- **Parallel Processing & Web Interface:** Parallel batch extraction via LangGraph `Send` API; structured-output retries + automatic fallback model (`gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`); optional 2nd HITL pause to approve/edit the `SearchPlan`; FastAPI + single-page Web UI with JSON/Markdown downloads; Docker/Render deployment config.
+- **Cross-Run Preference Memory:** Long-term preference memory via LangGraph `Store` (`PersistentMemoryStore` subclassing `InMemoryStore`) remembering user `currency` and `work_mode` across separate runs and threads.
 
 ---
 
@@ -129,12 +129,6 @@ Verify live API connectivity (uses 1 Adzuna call + 1 Gemini call):
 ```
 Open `http://127.0.0.1:8000` in your browser.
 *(Container option: `docker build -t talent-scout . && docker run -p 8080:8080 --env-file .env talent-scout`)*
-
-### 6. Run Offline Test Suite (0 API calls)
-```bash
-.venv\Scripts\pytest.exe -v
-```
-Runs 28 automated tests covering Pydantic invariants, real Adzuna fixture parsing, deduplication, simulated 429/timeout/403 recovery, HITL pause/resume, vague answers, bounded 2-retry broadening, `>200` posting parallel `Send` batching, hourly/monthly/INR/FX salary math, 0-posting runs, fallback-model failover, LangGraph `Store` persistence, and FastAPI endpoints.
 
 ---
 

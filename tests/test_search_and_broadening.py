@@ -1,4 +1,4 @@
-"""Phase 3 Offline Verification Suite (0 Gemini calls, 0 Adzuna calls).
+"""Offline test suite for search planning, tool calling, and bounded broadening retries.
 
 Verifies:
 1. Single-pass tool calling when enough postings (>=15) return immediately (0 retries).

@@ -1,4 +1,4 @@
-"""Phase 1 Offline Verification Suite (0 API calls).
+"""Offline test suite for Pydantic models, config, and Adzuna API client.
 
 Tests:
 1. Settings & LLM factory (including zero UserWarning on fixed-sampling models).

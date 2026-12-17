@@ -1,4 +1,4 @@
-"""Phase 5E Offline Web API Verification Suite (0 Gemini calls, 0 Adzuna calls).
+"""Offline test suite for the FastAPI Web API endpoints.
 
 Uses FastAPI's TestClient against `web.app.create_app(...)` to verify:
 1. GET / serves the HTML UI and GET /api/health returns ok.

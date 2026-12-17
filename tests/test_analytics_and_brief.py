@@ -1,6 +1,6 @@
-"""Phase 4 Offline Verification Suite (0 Gemini calls, 0 Adzuna calls).
+"""Offline test suite for batched extraction, deterministic analytics, and MarketBrief generation.
 
-Verifies all Step 4, Step 5, and Step 6 (edge case) guarantees:
+Verifies extraction, metrics, rendering, and edge-case guarantees:
 1. Skill variant merging ('Postgres'/'PostgreSQL'/'psql', 'PowerBI'/'Power BI') & strictly 1 count/posting.
 2. Salary normalization: hourly, monthly, annual, missing, Adzuna-predicted exclusion, INR bounds, and FX conversion.
 3. Exact Q25 / Median / Q75 (middle 50%) & pay disclosure share %.

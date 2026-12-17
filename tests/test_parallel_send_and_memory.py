@@ -1,6 +1,6 @@
-"""Phase 5 Part 1 Offline Verification Suite (0 Gemini calls, 0 Adzuna calls).
+"""Offline test suite for parallel Send batching, fallback retries, Store memory, and plan approval.
 
-Verifies all four Tier 2 & Tier 3 LangGraph upgrades:
+Verifies:
 - 5A: Parallel batch analysis via LangGraph `Send` API (240 postings -> 6 parallel workers -> merged).
 - 5B: Structured-output retries + automatic fallback to `gemini-3.1-flash-lite` on malformed/failing primary.
 - 5C: Long-term memory via LangGraph `Store` (`PersistentMemoryStore`) remembering currency across runs & restarts.

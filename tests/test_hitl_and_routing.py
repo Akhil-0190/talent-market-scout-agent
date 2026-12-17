@@ -1,4 +1,4 @@
-"""Phase 2 Offline Verification Suite (0 Gemini calls, 0 Adzuna calls).
+"""Offline test suite for LangGraph routing, checkpointing, and HITL interrupts.
 
 Verifies LangGraph StateGraph routing, MemorySaver checkpointing,
 `interrupt()` pause, `Command(resume=...)` resumption on the same thread,
